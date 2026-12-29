@@ -4,6 +4,40 @@ PlatformIO + Arduino project for an ESP32-S3-WROOM-1 module on a development
 board and a 1.28-inch **240 × 240 GC9A01/GC9A01A SPI display**.
 No Wi-Fi, SD card, external image downloads, or PSRAM required.
 
+## First-time setup
+
+You need an ESP32-S3 development board, the SPI display breakout, jumper wires,
+and a data-capable USB cable. A board with separate UART and native USB
+connectors can use either for uploading, but the default demo console requires
+the **native ESP32-S3 USB connector**.
+
+Install Git and PlatformIO Core (or the PlatformIO extension for VS Code).
+On macOS with Homebrew, `brew install platformio` installs the CLI.
+Python 3 is also needed for the optional image converter and its tests.
+
+```sh
+git clone https://github.com/alexbez/esp32-roundlcd.git
+cd esp32-roundlcd
+pio --version
+pio run
+```
+
+PlatformIO downloads the pinned Espressif platform and Adafruit dependencies on
+the first build, so an internet connection is initially required.
+Check the wiring below before powering the display or uploading.
+
+## Project layout and configuration
+
+- `platformio.ini`: ESP32-S3 target, Arduino framework, dependency versions,
+  flash layout, USB console selection, and serial speeds.
+- `include/display_config.h`: GPIO wiring, 40 MHz SPI clock, rotation, inversion,
+  optional backlight PWM, nine-second scene duration, and 33 ms frame interval.
+- `src/main.cpp`: framebuffer renderer, 12 demo scenes, serial controls,
+  memory checks, and performance reporting.
+- `tools/image_to_header.py`: optional PPM-to-RGB565 image converter.
+- `tests/test_image_to_header.py`: host-side converter tests.
+- `.pio/`: generated dependencies and build artifacts, excluded from Git.
+
 ## Wiring
 
 Disconnect power before wiring. GPIO numbers below are not header positions.
@@ -61,6 +95,34 @@ The default serial console uses **native USB CDC**, on the S3's USB D-/D+ pins
 (GPIO19/GPIO20), not a UART bridge. If using a USB-to-UART connector instead,
 remove `-D ARDUINO_USB_CDC_ON_BOOT=1` from `platformio.ini` and rebuild to use UART0.
 The demo starts without waiting for a computer or serial connection.
+
+### Choosing the right serial port
+
+Run `pio device list` again after reconnecting a cable or resetting the board:
+port names can change between the bootloader and running firmware.
+On the tested macOS setup:
+
+- `/dev/cu.usbserial-0001` was the CP2102 USB-to-UART bridge. Uploading through
+  this port succeeded, but it only showed ROM boot output with the default
+  native-USB console configuration.
+- `/dev/cu.usbmodem2101` was the ESP32-S3 native USB JTAG/serial device.
+  This port provided demo logs and accepted serial commands.
+
+These are observed examples, not fixed port names. Select the actual device
+reported on your machine. For example, with native USB connected:
+
+```sh
+pio device list
+pio run --target upload --upload-port /dev/cu.usbmodem2101
+pio device monitor --port /dev/cu.usbmodem2101 --baud 115200
+```
+
+Press `h` to request help after connecting. Expect statistics about every three
+seconds and a scene change about every nine seconds while unpaused. Exit the
+PlatformIO monitor with Ctrl+C before uploading or opening the same port in
+another program. If using only the UART bridge, change the USB console flag as
+described above, then **rebuild and reflash**; changing the monitor port alone
+does not reroute firmware output.
 
 ## Demonstrations
 
@@ -132,6 +194,26 @@ Host-side converter tests:
 ```sh
 python3 -m unittest discover -s tests -v
 ```
+
+## Verification results
+
+Verified on 2026-12-29:
+
+- `pio run` completed successfully; the default firmware used approximately
+  295 KB of application flash and 19 KB of static RAM, excluding heap buffers.
+- All six host-side converter tests passed.
+- Firmware upload to an ESP32-S3 revision v0.2 through the CP2102 bridge
+  completed successfully, with flash data verified by the upload tool.
+- A subsequent 25-second native USB capture returned help in response to `h`
+  and showed automatic transitions through Shapes, Typography, and Landscape.
+- Observed rendered frame rates were 26.2–30.3 FPS, average SPI transfer time
+  was about 29.36 ms/frame, and reported free heap remained at 142,272 bytes.
+- No runtime errors or resets appeared during that capture.
+
+These observations verify execution, serial responsiveness, and scene scheduling
+during the sample, not every scene or long-term stability. Serial output cannot
+confirm display wiring, colors, backlight behavior, or the panel's visual output;
+those still require inspecting the physical screen.
 
 ## Troubleshooting
 
